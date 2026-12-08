@@ -24,6 +24,7 @@ import (
 	"github.com/bytedance/mockey"
 	. "github.com/smartystreets/goconvey/convey"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -226,4 +227,50 @@ func TestClientFilter(t *testing.T) {
 		So(metrics[0].Metrics[0].Name, ShouldEqual, "rpc.client.duration")
 		So(metrics[0].Metrics[0].Unit, ShouldEqual, "ms")
 	})
+}
+
+func TestBuildAfterAttributes(t *testing.T) {
+	Convey("BuildAfterAttributes", t, func() {
+		span := apitrace.SpanFromContext(context.Background())
+
+		Convey("error attributes", func() {
+			attrs, metricAttrCount := buildAfterAttributes(
+				errs.New(trpcpb.TrpcRetCode_TRPC_SERVER_AUTH_ERR, "auth failed"),
+				span,
+				"127.0.0.1:8080",
+				"10.0.0.1:54321",
+			)
+
+			So(attributeKeys(attrs[:metricAttrCount]), ShouldResemble, []string{
+				"error.type", "server.address", "server.port",
+			})
+			So(attributeKeys(attrs[metricAttrCount:]), ShouldResemble, []string{
+				"error.message", "network.peer.address", "network.peer.port",
+			})
+		})
+
+		Convey("success attributes", func() {
+			attrs, metricAttrCount := buildAfterAttributes(
+				nil,
+				span,
+				"127.0.0.1:8080",
+				"10.0.0.1:54321",
+			)
+
+			So(attributeKeys(attrs[:metricAttrCount]), ShouldResemble, []string{
+				"server.address", "server.port",
+			})
+			So(attributeKeys(attrs[metricAttrCount:]), ShouldResemble, []string{
+				"network.peer.address", "network.peer.port",
+			})
+		})
+	})
+}
+
+func attributeKeys(attrs []attribute.KeyValue) []string {
+	keys := make([]string, 0, len(attrs))
+	for _, kv := range attrs {
+		keys = append(keys, string(kv.Key))
+	}
+	return keys
 }
